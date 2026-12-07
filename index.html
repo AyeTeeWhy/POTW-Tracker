@@ -250,6 +250,7 @@
   .name{font-weight:600; color:var(--chalk-white);}
   .winpct{font-weight:600;}
   .maxleft{font-family:var(--font-mono); font-weight:700;}
+  .usage-wrap{white-space:nowrap; display:inline-block;}
   .streak-win{color:var(--chalk-green); font-weight:700;}
   .streak-loss{color:var(--chalk-red); font-weight:700;}
 
@@ -519,7 +520,7 @@
         <div class="table-scroll">
         <table class="standings-table">
           <thead>
-            <tr><th data-sort="rank" title="Tap to sort">#</th><th data-sort="name" title="Tap to sort">Player</th><th data-sort="record" title="Tap to sort">Record</th><th data-sort="winpct" title="Tap to sort">Win%</th><th data-sort="maxleft" title="Most wins this player can still add this season. Tap to sort">Max Left</th><th data-sort="streak" title="Tap to sort">Streak</th><th data-sort="dotd" title="Tap to sort">DOTD</th><th data-sort="poty" title="Tap to sort">POTY</th><th data-sort="seasonlong" title="Tap to sort">&#127919; Season Long</th><th data-sort="odds" title="Tap to sort">Chance of Winning</th></tr>
+            <tr><th data-sort="rank" title="Tap to sort">#</th><th data-sort="name" title="Tap to sort">Player</th><th data-sort="record" title="Tap to sort">Record</th><th data-sort="winpct" title="Tap to sort">Win%</th><th data-sort="maxleft" title="Most wins this player can finish with: current wins + the most they can still add. Tap to sort">Max Wins</th><th data-sort="streak" title="Tap to sort">Streak</th><th data-sort="dotd" title="Tap to sort">DOTD</th><th data-sort="poty" title="Tap to sort">POTY</th><th data-sort="seasonlong" title="Tap to sort">&#127919; Season Long</th><th data-sort="odds" title="Tap to sort">Chance of Winning</th></tr>
           </thead>
           <tbody id="standingsBody"></tbody>
         </table>
@@ -1513,7 +1514,7 @@ function usageCell(kind, count, results){
   let delta = '';
   if(!over && state === 'win')  delta = `<span class="usage-delta win">+${winCredit}</span>`;
   if(!over && state === 'loss') delta = `<span class="usage-delta loss">${lossCredit === 0 ? '0' : '\u2212' + lossCredit}</span>`;
-  return `<span class="usage-pill ${kind} ${cls}" title="${label}: ${note}">${icon} ${count}${over ? ' \u26A0' : ''}</span>${delta}`;
+  return `<span class="usage-wrap"><span class="usage-pill ${kind} ${cls}" title="${label}: ${note}">${icon} ${count}${over ? ' \u26A0' : ''}</span>${delta}</span>`;
 }
 
 function seasonLongCell(p){
@@ -1547,7 +1548,7 @@ function standingsSortValue(p, key){
     case 'seasonlong':
       if(!p.seasonLongPick) return 0;
       return p.seasonLongResult === 'win' ? 3 : (p.seasonLongResult === 'loss' ? 1 : 2);
-    case 'maxleft': return p.maxLeft;
+    case 'maxleft': return p.wins + p.maxLeft;
     case 'odds':   return (p.titleOdds === undefined || p.titleOdds === null) ? -1 : p.titleOdds;
     default:       return p.rank;
   }
@@ -1593,7 +1594,7 @@ function renderStandings(){
       <td class="name">${p.name}</td>
       <td>${p.wins}-${p.losses}${p.pushes > 0 ? '-'+p.pushes : ''}</td>
       <td class="winpct">${p.total ? (p.winPct*100).toFixed(0)+'%' : '&mdash;'}</td>
-      <td class="maxleft" title="Most wins still available: open picks + weeks left + unused DOTD/POTY bonus + unsettled Season Long">${p.maxLeft}</td>
+      <td class="maxleft" title="${p.wins} wins now + up to ${p.maxLeft} still available (open picks, weeks left, unused DOTD/POTY bonus, unsettled Season Long)">${p.wins + p.maxLeft}</td>
       <td class="${p.streak>=1 && p.streakType==='win' ? 'streak-win' : (p.streak>=1 && p.streakType==='loss' ? 'streak-loss':'')}">
         ${p.streak ? p.streak + (p.streakType==='win' ? 'W':'L') : '&mdash;'}
       </td>
