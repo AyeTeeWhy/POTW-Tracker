@@ -249,6 +249,7 @@
   .rank .medal.bronze{background:linear-gradient(145deg,#D9A876,var(--bronze));}
   .name{font-weight:600; color:var(--chalk-white);}
   .winpct{font-weight:600;}
+  .maxleft{font-family:var(--font-mono); font-weight:700;}
   .streak-win{color:var(--chalk-green); font-weight:700;}
   .streak-loss{color:var(--chalk-red); font-weight:700;}
 
@@ -518,7 +519,7 @@
         <div class="table-scroll">
         <table class="standings-table">
           <thead>
-            <tr><th data-sort="rank" title="Tap to sort">#</th><th data-sort="name" title="Tap to sort">Player</th><th data-sort="record" title="Tap to sort">Record</th><th data-sort="winpct" title="Tap to sort">Win%</th><th data-sort="streak" title="Tap to sort">Streak</th><th data-sort="dotd" title="Tap to sort">DOTD</th><th data-sort="poty" title="Tap to sort">POTY</th><th data-sort="seasonlong" title="Tap to sort">&#127919; Season Long</th><th data-sort="odds" title="Tap to sort">Chance of Winning</th></tr>
+            <tr><th data-sort="rank" title="Tap to sort">#</th><th data-sort="name" title="Tap to sort">Player</th><th data-sort="record" title="Tap to sort">Record</th><th data-sort="winpct" title="Tap to sort">Win%</th><th data-sort="maxleft" title="Most wins this player can still add this season. Tap to sort">Max Left</th><th data-sort="streak" title="Tap to sort">Streak</th><th data-sort="dotd" title="Tap to sort">DOTD</th><th data-sort="poty" title="Tap to sort">POTY</th><th data-sort="seasonlong" title="Tap to sort">&#127919; Season Long</th><th data-sort="odds" title="Tap to sort">Chance of Winning</th></tr>
           </thead>
           <tbody id="standingsBody"></tbody>
         </table>
@@ -928,6 +929,31 @@ function formatTimestamp(ts){
   return d.toLocaleString('en-US', {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
 }
 
+// Most wins a player could still add this season if everything left goes their way:
+//  - every open pick for the current week (a pending DOTD / POTY is worth its full win credit)
+//  - 1 win for each week still to come (plus this week, if they haven't submitted yet)
+//  - the extra win from a DOTD / POTY they haven't used yet (it pays 2 instead of 1)
+//  - their Season Long bet, if it hasn't settled
+function computeMaxLeft(p, records){
+  const info = computeCurrentWeek();
+  const mine = (records || []).filter(r => r.name === p.name);
+  let max = 0;
+  mine.forEach(r => {
+    if(r.result !== 'pending') return;
+    max += r.pickType === 'dotd' ? CONFIG.DOTD_WIN_CREDIT : (r.pickType === 'poty' ? CONFIG.POTY_WIN_CREDIT : 1);
+  });
+  let open = remainingFutureWeeks(records);
+  if(info && info.status === 'active' && !mine.some(r => r.week === info.week)) open += 1;
+  max += open;
+  if(open > 0){
+    if(p.potyCount === 0) max += Math.max(0, CONFIG.POTY_WIN_CREDIT - 1);
+    if(p.dotdCount === 0) max += Math.max(0, CONFIG.DOTD_WIN_CREDIT - 1);
+  }
+  const slSettled = p.seasonLongResult === 'win' || p.seasonLongResult === 'loss' || p.seasonLongResult === 'push';
+  if(p.seasonLongPick && !slSettled) max += CONFIG.SEASONLONG_WIN_CREDIT;
+  return max;
+}
+
 function computeStandings(records, seasonLongRecords){
   const byName = {};
   const order = [];
@@ -981,7 +1007,7 @@ function computeStandings(records, seasonLongRecords){
       else if(p.games[i] === streakType){ streak++; }
       else break;
     }
-    return {...p, total, winPct, streak, streakType};
+    return {...p, total, winPct, streak, streakType, maxLeft: computeMaxLeft(p, records)};
   });
   standings.sort((a,b) => b.winPct - a.winPct || b.wins - a.wins || a.losses - b.losses);
   // Official rank stays attached to the player so medals / the "#" column keep
@@ -999,13 +1025,13 @@ function unitProfitForOdds(odds, unit){
 }
 
 // ============ UNITS BY BET TYPE ============
-// Sorts every bet into NFL Spreads / NFL Totals / CFB Spreads / CFB Totals / Player Props /
+// Sorts every bet into NFL Spreads / NFL Totals / CFB Spreads / CFB Totals / CBB Spreads / CBB Totals / Player Props /
 // Season Long / Other, by READING THE PICK TEXT (the sheet has no sport or bet-type column).
 // The NFL has only 32 teams, so a team is NFL if it's one of those; anything else in a football
 // pool is assumed college. Names both leagues use (Miami, Houston, Washington...) are decided by
 // the size of the spread/total when possible, otherwise left in "Other" and flagged so a human
 // can look. Moneylines go to "Other" too. Optional "Sport" / "Bet type" sheet columns override this.
-const UNIT_BUCKETS = ['NFL Spreads','NFL Totals','CFB Spreads','CFB Totals','Player Props','Season Long','Other'];
+const UNIT_BUCKETS = ['NFL Spreads','NFL Totals','CFB Spreads','CFB Totals','CBB Spreads','CBB Totals','Player Props','Season Long','Other'];
 const NFL_NICK  = ['cardinals','falcons','ravens','bills','panthers','bears','bengals','browns','cowboys','broncos','lions','packers','texans','colts','jaguars','chiefs','raiders','chargers','rams','dolphins','vikings','patriots','saints','giants','jets','eagles','steelers','49ers','seahawks','buccaneers','titans','commanders'];
 const NFL_ALIAS = ['jags','pats','niners','bucs','ny giants','ny jets','la rams','la chargers','philly'];
 const NFL_FULL  = ['arizona cardinals','atlanta falcons','baltimore ravens','buffalo bills','carolina panthers','chicago bears','cincinnati bengals','cleveland browns','dallas cowboys','denver broncos','detroit lions','green bay packers','houston texans','indianapolis colts','jacksonville jaguars','kansas city chiefs','las vegas raiders','los angeles chargers','los angeles rams','miami dolphins','minnesota vikings','new england patriots','new orleans saints','new york giants','new york jets','philadelphia eagles','pittsburgh steelers','san francisco 49ers','seattle seahawks','tampa bay buccaneers','tennessee titans','washington commanders'];
@@ -1041,6 +1067,7 @@ function classifyPick(raw){
     if(mu){
       out.type = 'Total';
       const line = nums.length ? parseFloat(nums[nums.length - 1]) : null;
+      if(line !== null && line >= 100){ out.sport = 'CBB'; out.note = 'a total of ' + line + ' is basketball'; return out; }
       const a = nflRelation(cleanTeamText(mu[1])), b = nflRelation(cleanTeamText(mu[2]));
       if(a === 'nfl' || b === 'nfl') out.sport = 'NFL';
       else if(a === 'both' || b === 'both'){
@@ -1079,11 +1106,11 @@ function unitBucket(rec){
   let sport = c.sport, type = c.type, note = c.note, flag = c.flag;
   const st = (rec.sportTag || '').toLowerCase(), bt = (rec.betTypeTag || '').toLowerCase();
   const tagged = !!(st || bt);
-  if(st) sport = /nfl|pro/.test(st) ? 'NFL' : (/cfb|college|ncaa/.test(st) ? 'CFB' : 'Other');
+  if(st) sport = /cbb|basketball|ncaab|hoops/.test(st) ? 'CBB' : (/nfl|pro/.test(st) ? 'NFL' : (/cfb|college|ncaa/.test(st) ? 'CFB' : 'Other'));
   if(bt) type = /prop/.test(bt) ? 'Prop' : (/total|o\/u|over|under/.test(bt) ? 'Total' : (/spread|ats|line/.test(bt) ? 'Spread' : (/money|ml/.test(bt) ? 'Moneyline' : 'Other')));
   let bucket = 'Other';
   if(type === 'Prop') bucket = 'Player Props';
-  else if((type === 'Spread' || type === 'Total') && (sport === 'NFL' || sport === 'CFB')) bucket = sport + ' ' + (type === 'Spread' ? 'Spreads' : 'Totals');
+  else if((type === 'Spread' || type === 'Total') && (sport === 'NFL' || sport === 'CFB' || sport === 'CBB')) bucket = sport + ' ' + (type === 'Spread' ? 'Spreads' : 'Totals');
   if(tagged){ note = 'tagged on the sheet'; flag = false; }
   else if(bucket === 'Other' && !note) note = type === 'Moneyline' ? 'moneyline' : 'moneyline or other';
   return {bucket, note, flag: flag && bucket === 'Other'};
@@ -1492,7 +1519,10 @@ function usageCell(kind, count, results){
 function seasonLongCell(p){
   if(!p.seasonLongPick) return '<span class="prob-note">&mdash;</span>';
   const cls = p.seasonLongResult === 'win' ? 'sl-win' : (p.seasonLongResult === 'loss' ? 'sl-loss' : 'sl-pending');
-  return `<span class="season-long-pick ${cls}" data-player="${encodeURIComponent(p.name)}" title="Tap to see how this pick is tracking">${p.seasonLongPick}</span>`;
+  let delta = '';
+  if(p.seasonLongResult === 'win')  delta = `<span class="usage-delta win">+${CONFIG.SEASONLONG_WIN_CREDIT}</span>`;
+  if(p.seasonLongResult === 'loss') delta = `<span class="usage-delta loss">${CONFIG.SEASONLONG_LOSS_CREDIT === 0 ? '0' : '\u2212' + CONFIG.SEASONLONG_LOSS_CREDIT}</span>`;
+  return `<span class="season-long-pick ${cls}" data-player="${encodeURIComponent(p.name)}" title="Tap to see how this pick is tracking">${p.seasonLongPick}</span>${delta}`;
 }
 
 let ALL_RECORDS = [];
@@ -1503,7 +1533,7 @@ let UNIT_SL = [];
 
 // ---- sorting (click/tap any column heading; tap again to flip direction) ----
 let STANDINGS_SORT = {key:'rank', dir:'asc'};
-const SORT_DEFAULT_DIR = {rank:'asc', name:'asc', record:'desc', winpct:'desc', streak:'desc', dotd:'desc', poty:'desc', seasonlong:'desc', odds:'desc'};
+const SORT_DEFAULT_DIR = {rank:'asc', name:'asc', record:'desc', winpct:'desc', streak:'desc', dotd:'desc', poty:'desc', seasonlong:'desc', maxleft:'desc', odds:'desc'};
 
 function standingsSortValue(p, key){
   switch(key){
@@ -1517,6 +1547,7 @@ function standingsSortValue(p, key){
     case 'seasonlong':
       if(!p.seasonLongPick) return 0;
       return p.seasonLongResult === 'win' ? 3 : (p.seasonLongResult === 'loss' ? 1 : 2);
+    case 'maxleft': return p.maxLeft;
     case 'odds':   return (p.titleOdds === undefined || p.titleOdds === null) ? -1 : p.titleOdds;
     default:       return p.rank;
   }
@@ -1562,6 +1593,7 @@ function renderStandings(){
       <td class="name">${p.name}</td>
       <td>${p.wins}-${p.losses}${p.pushes > 0 ? '-'+p.pushes : ''}</td>
       <td class="winpct">${p.total ? (p.winPct*100).toFixed(0)+'%' : '&mdash;'}</td>
+      <td class="maxleft" title="Most wins still available: open picks + weeks left + unused DOTD/POTY bonus + unsettled Season Long">${p.maxLeft}</td>
       <td class="${p.streak>=1 && p.streakType==='win' ? 'streak-win' : (p.streak>=1 && p.streakType==='loss' ? 'streak-loss':'')}">
         ${p.streak ? p.streak + (p.streakType==='win' ? 'W':'L') : '&mdash;'}
       </td>
