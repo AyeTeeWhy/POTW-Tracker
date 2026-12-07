@@ -835,14 +835,19 @@ function loadRecords(csvText){
       const statusVal = (r[idx.status] || '').trim().toLowerCase();
       if(statusVal !== 'official') continue;
     }
+    // A missed week: a row whose pick starts with "No Pick" (or Forfeit / Missed) is an automatic
+    // loss — no need to fill in the Result. It's not a real bet, so it stays out of units and hit rates.
+    const pickText = idx.pick !== -1 ? (r[idx.pick]||'').trim() : '';
+    const forfeit = /^(no\s*pick|forfeit|missed)\b/i.test(pickText);
     records.push({
+      forfeit,
       timestamp: idx.timestamp !== -1 ? r[idx.timestamp] : '',
       name,
       week: idx.week !== -1 ? Number((r[idx.week]||'').replace(/[^\d.]/g,'')) || null : null,
       pick: idx.pick !== -1 ? (r[idx.pick]||'').trim() : '',
       odds: idx.odds !== -1 ? (r[idx.odds]||'').trim() : '',
-      result: normalizeResult(idx.result !== -1 ? r[idx.result] : ''),
-      pickType: normalizePickType(idx.pickType !== -1 ? r[idx.pickType] : ''),
+      result: forfeit ? 'loss' : normalizeResult(idx.result !== -1 ? r[idx.result] : ''),
+      pickType: forfeit ? 'normal' : normalizePickType(idx.pickType !== -1 ? r[idx.pickType] : ''),
       sportTag: idx.sport !== -1 ? (r[idx.sport]||'').trim() : '',
       betTypeTag: idx.betType !== -1 ? (r[idx.betType]||'').trim() : ''
     });
@@ -912,7 +917,7 @@ function normalizePickForMatch(pick){
 function flagDuplicatePicks(records){
   const seen = {}; // "week|normalized pick" -> name of the first person to have it
   records.forEach(rec => {
-    if(rec.week === null || !rec.pick) return;
+    if(rec.week === null || !rec.pick || rec.forfeit) return;
     const key = rec.week + '|' + normalizePickForMatch(rec.pick);
     if(seen[key]){
       rec.pickInvalid = true;
@@ -1247,6 +1252,7 @@ function rebuildUnits(){
 function buildUnitBets(records, seasonLongRecords, overrides){
   const bets = [];
   (records || []).forEach(rec => {
+    if(rec.forfeit) return;   // a missed week is a loss in the standings, not a bet
     const odds = rec.pickType === 'dotd' ? CONFIG.UNIT_DOTD_ODDS : CONFIG.UNIT_DEFAULT_ODDS;
     const o = unitOutcome(rec.result, odds);
     const auto = unitBucket(rec);
@@ -1354,7 +1360,7 @@ function computeTitleOdds(standings, records){
       (pendingTypes[r.name] = pendingTypes[r.name] || []).push(r.pickType);
       return;
     }
-    if(r.pickType === 'dotd') return;
+    if(r.pickType === 'dotd' || r.forfeit) return;
     if(r.result !== 'win' && r.result !== 'loss') return;
     const sk = skill[r.name] || (skill[r.name] = {w:0, g:0});
     sk.g++; gG++;
