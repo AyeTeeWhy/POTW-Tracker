@@ -248,6 +248,7 @@
   .rank .medal.silver{background:linear-gradient(145deg,#E3E7EC,var(--silver));}
   .rank .medal.bronze{background:linear-gradient(145deg,#D9A876,var(--bronze));}
   .name{font-weight:600; color:var(--chalk-white);}
+  .elim{display:inline-block; margin-left:5px; padding:0 5px; border:1px solid var(--chalk-red); border-radius:3px; color:var(--chalk-red); font-size:0.7rem; font-weight:800; line-height:1.4; vertical-align:middle; cursor:help;}
   .winpct{font-weight:600;}
   .maxleft{font-family:var(--font-mono); font-weight:700;}
   .usage-wrap{white-space:nowrap; display:inline-block;}
@@ -526,6 +527,7 @@
         </table>
         </div>
         </div>
+        <p class="odds-note"><span class="elim">E</span> = eliminated &mdash; even winning every remaining pick can&rsquo;t get them above where someone else is guaranteed to finish.</p>
         <p class="odds-note"><b>Chance of Winning</b> = chance of finishing in 1st, from 20,000 simulated finishes of the rest of the season &mdash; counts each person's record so far, the weeks left, and any POTY, DOTD or Season Long pick still unsettled. A dead heat for 1st splits the credit. It's an estimate, not a promise. Tap any column heading to sort; tap a Season Long pick to see how it's tracking.</p>
       </div>
     </section>
@@ -960,6 +962,34 @@ function computeMaxLeft(p, records){
   return max;
 }
 
+// Most LOSSES a player could still pick up (open picks + weeks left, 1 each; a Season Long miss costs
+// nothing). Deliberately doesn't assume an unused POTY gets spent, so "eliminated" is never overstated.
+function computeLossesLeft(p, records){
+  const info = computeCurrentWeek();
+  const mine = (records || []).filter(r => r.name === p.name);
+  let max = 0;
+  mine.forEach(r => {
+    if(r.result !== 'pending') return;
+    max += r.pickType === 'poty' ? CONFIG.POTY_LOSS_CREDIT : (r.pickType === 'dotd' ? CONFIG.DOTD_LOSS_CREDIT : 1);
+  });
+  let open = remainingFutureWeeks(records);
+  if(info && info.status === 'active' && !mine.some(r => r.week === info.week)) open += 1;
+  return max + open;
+}
+
+// Standings are ranked by win %. A player is eliminated when even winning EVERY remaining pick leaves
+// them below where someone is guaranteed to finish even if they lose every remaining pick.
+// (Equal win % is not eliminated — ties get settled in the playoffs.)
+function markEliminated(standings, records){
+  const pct = (w, l) => (w + l) ? w / (w + l) : 0;
+  standings.forEach(p => {
+    p.bestPct  = pct(p.wins + p.maxLeft, p.losses);
+    p.worstPct = pct(p.wins, p.losses + computeLossesLeft(p, records));
+  });
+  const floor = Math.max(...standings.map(p => p.worstPct));
+  standings.forEach(p => { p.eliminated = p.bestPct < floor - 1e-9; });
+}
+
 function computeStandings(records, seasonLongRecords){
   const byName = {};
   const order = [];
@@ -1019,6 +1049,7 @@ function computeStandings(records, seasonLongRecords){
   // Official rank stays attached to the player so medals / the "#" column keep
   // meaning even when the table is re-sorted by some other column.
   standings.forEach((p, i) => { p.rank = i + 1; });
+  if(standings.length) markEliminated(standings, records);
   return standings;
 }
 
@@ -1597,7 +1628,7 @@ function renderStandings(){
   body.innerHTML = sortedStandings().map(p => `
     <tr class="clickable" data-player="${encodeURIComponent(p.name)}">
       <td class="rank">${p.rank<=3 && p.total>0 ? `<span class="medal ${medalClass[p.rank-1]}">${p.rank}</span>` : p.rank}</td>
-      <td class="name">${p.name}</td>
+      <td class="name">${p.name}${p.eliminated ? ' <span class="elim" title="Eliminated \u2014 can\u2019t catch up even by winning every remaining pick">E</span>' : ''}</td>
       <td>${p.wins}-${p.losses}${p.pushes > 0 ? '-'+p.pushes : ''}</td>
       <td class="winpct">${p.total ? (p.winPct*100).toFixed(0)+'%' : '&mdash;'}</td>
       <td class="maxleft" title="${p.wins} wins now + up to ${p.maxLeft} still available (open picks, weeks left, unused DOTD/POTY bonus, unsettled Season Long)">${p.wins + p.maxLeft}</td>
